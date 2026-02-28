@@ -1,0 +1,25 @@
+bootstrap_servers: localhost:9092
+
+topics:
+  orders: retail.orders
+  payments: retail.payments
+  inventory: retail.inventory
+  customers: retail.customers
+
+producer:
+  acks: all
+  retries: 5
+  linger_ms: 5
+  batch_size: 65536
+  compression_type: snappy
+  enable_idempotence: true
+
+consumer:
+  group_id: retail-streaming-group
+  auto_offset_reset: earliest
+  enable_auto_commit: false
+  max_poll_records: 500
+
+scaling:
+  partitions: 6
+  replication_factor: 1  # Set to 1 since only single broker in docker-compose

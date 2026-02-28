@@ -1,0 +1,13 @@
+state_store:
+  provider: "rocksdb"
+  maintenance_interval: "60 seconds"
+  min_deltas_for_snapshot: 10
+
+performance:
+  shuffle_partitions: 200
+  state_format_version: 2
+  max_state_rows: 5000000
+
+cleanup:
+  state_ttl: "30 minutes"
+  enable_state_cleanup: true

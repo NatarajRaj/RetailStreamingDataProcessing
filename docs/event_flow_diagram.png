@@ -1,0 +1,242 @@
+# Event Flow Sequence Diagram
+
+```mermaid
+sequenceDiagram
+    autonumber
+    
+    participant POS as POS System
+    participant Producer as Kafka<br/>Producer
+    participant Kafka as Kafka<br/>Broker
+    participant Bronze as Bronze<br/>Stream
+    participant Silver as Silver<br/>Stream
+    participant Gold as Gold<br/>Stream
+    participant Delta as Delta<br/>Lake
+    participant DQ as DQ<br/>Checker
+    participant DLQ as Dead<br/>Letter Queue
+    participant Monitor as Monitoring<br/>Stack
+
+    POS->>Producer: Emit Order Event<br/>(order_id, amount, store_id)
+    
+    Producer->>Kafka: Publish to orders topic
+    Monitor->>Kafka: Record timestamp
+    
+    Kafka->>Bronze: Stream to Bronze Layer
+    Bronze->>DQ: Validate against rules
+    
+    alt DQ Pass
+        DQ->>Bronze: Event valid
+        Monitor->>Monitor: Increment valid_count
+    else DQ Fail
+        DQ->>DLQ: Send invalid event<br/>(reason: missing field)
+        Monitor->>Monitor: Increment invalid_count
+    end
+    
+    Bronze->>Silver: Deduplicate & Clean<br/>- Remove duplicates<br/>- Normalize schema<br/>- Add processing_time
+    
+    Silver->>Silver: Apply SCD2 Tracking<br/>- IS_CURRENT = true<br/>- EFFECTIVE_DATE = now<br/>- END_DATE = NULL
+    
+    Monitor->>Silver: Emit latency metric<br/>(event_time to silver_time)
+    
+    Silver->>Gold: Aggregate by<br/>window(1 minute)<br/>store_id
+    
+    Gold->>Gold: Calculate metrics<br/>- total_revenue = SUM(amount)<br/>- transaction_count = COUNT(*)<br/>- avg_order_value = AVG(amount)
+    
+    Gold->>Delta: Write aggregation<br/>MERGE INTO target<br/>USING source
+    
+    Delta->>Delta: Apply Merge Logic<br/>- INSERT if new store_minute<br/>- UPDATE if exists
+    
+    Monitor->>Monitor: Watermark: 10:05:00
+    Monitor->>Monitor: Emit throughput metric<br/>events/sec
+    
+    Monitor->>Kafka: Check consumer lag
+    Monitor->>Monitor: Lag = 2 sec ✓
+    
+    Delta->>Monitor: Record end-to-end<br/>latency = 5.2 sec
+```
+
+## Event Flow Examples
+
+### Happy Path: Order Processing
+```
+Timestamp: 2026-02-28 10:05:15
+
+1. POS → Kafka
+   event_id: "ord-2842"
+   event_type: "order_created"
+   order_id: 42857
+   amount: 125.50
+   store_id: 5
+   occurred_at: 10:05:12 (event-time)
+
+2. Bronze Layer (10:05:16, latency=4ms)
+   - Stored as-is
+   - Timestamp preserved
+   
+3. Silver Layer (10:05:18, latency=6ms)
+   - Deduplicated: new event ✓
+   - Schema normalized
+   - SCD2 tracked
+   
+4. Gold Layer (10:05:20, latency=8ms)
+   - Windowed aggregation: 1-min window [10:05:00, 10:06:00)
+   - Store-level metrics computed
+   - Revenue updated
+
+5. Delta Lake (10:05:22, latency=10ms)
+   - MERGE executed
+   - Previous metrics updated
+   - New row inserted
+
+E2E Latency: 10 milliseconds ✓
+```
+
+### Unhappy Path: Late Data Handling
+```
+Timestamp: 2026-02-28 10:45:00
+Watermark position: 10:39:00 (5-min lag)
+
+1. Late Event Arrives
+   event_id: "ord-2843"
+   occurred_at: 10:35:15 (arrived 10:45:10)
+   Lateness = 10:45:10 - 10:35:15 = 9 min 55 sec
+
+2. Check Against Watermark
+   Latest watermark: 10:39:00
+   Event timestamp: 10:35:15
+   Status: LATE (before watermark)
+
+3. Grace Period Check
+   Window: [10:35:00, 10:36:00)
+   Grace period: 30 minutes
+   Current time: 10:45:10
+   Grace expires: 10:36:00 + 30min = 11:06:00
+   Status: WITHIN GRACE ✓
+
+4. Allowed Lateness
+   - Event accepted
+   - Existing aggregation UPDATED
+   - Output updated immediately
+   - Monitor: "grace_hit_count" ++
+
+5. Alternative: Beyond Grace (Rejected)
+   If arrived at 11:10:00 (34 min late)
+   Grace expired at 11:06:00
+   → Rejected to DLQ
+   Monitor: "late_event_count" ++
+```
+
+### Chaos Mode: Out-of-Order Events
+```
+Arrival Order:
+  Event A (ts=10:05:03) ← Arrives 1st
+  Event B (ts=10:05:01) ← Arrives 2nd (REORDERED!)
+  Event C (ts=10:05:02) ← Arrives 3rd
+
+Bronze Processing (Sequence):
+  1. Event A (ts=10:05:03) → Window [10:05:00, 10:06:00)
+     Initial count = 1
+  
+  2. Event B (ts=10:05:01) → Same window [10:05:00, 10:06:00)
+     But timestamp is earlier!
+     Spark replays window computation
+     New count = 2
+     Output: UPDATED (with same timestamp range)
+  
+  3. Event C (ts=10:05:02) → Same window [10:05:00, 10:06:00)
+     Replays again
+     Final count = 3
+
+Result: Window [10:05:00, 10:06:00) = 3 events
+Despite out-of-order arrival, semantics preserved ✓
+```
+
+### Data Quality Failure Path
+```
+1. Invalid Event Arrives
+   event_id: null
+   event_type: "order_created"
+   amount: -50 (negative!)
+
+2. DQ Rules Checked
+   Rule: "order_id IS NOT NULL" → FAIL
+   Rule: "amount > 0" → FAIL
+
+3. Actions
+   - Not written to Bronze
+   - Forwarded to DLQ with metadata:
+     {
+       "original_event": {...},
+       "failed_rules": ["order_id IS NOT NULL", "amount > 0"],
+       "timestamp": 10:05:20,
+       "dlq_reason": "Schema validation failed"
+     }
+
+4. Monitoring
+   - Metric: "dq_failures_total" ++
+   - Alert: If failure rate > 1%
+   - Operator reviews DLQ weekly
+   - Fixes data source or schema
+
+5. Recovery Options
+   a) Fix source and replay
+   b) Update DQ rules if false positive
+   c) Manual correction in DLQ topic
+```
+
+## Watermark & State Visualization
+
+```
+Timeline: 10:05:00 ─────────────> 10:06:00 ─────────────> 10:07:00
+
+Events Arrival Timeline:
+  ts=10:05:15 ↓
+      10:05:30 ↓
+      10:05:45 ↓
+          
+  ts=10:05:02 ↓ (LATE, but within grace)
+      10:05:08 ↓ (LATE)
+      
+  ts=10:06:05 ↓ (Beyond watermark)
+
+Watermark Position:
+  Processing time: 10:05:00 → Watermark advances to ~10:00:00
+  Processing time: 10:06:00 → Watermark advances to ~10:01:00
+  Processing time: 10:07:00 → Watermark advances to ~10:02:00 (5-min lag)
+
+Window [10:05:00, 10:06:00):
+  - Expected close: when watermark > 10:06:00
+  - Actual close: ~10:06:05 (watermark reaches 10:06:01)
+  - Grace period: +30 minutes
+  - Final close: ~10:36:05
+  - Updates accepted until grace expires
+
+
+State Cleanup:
+  Window [10:00:00, 10:01:00):
+    - Duration: 1 minute
+    - Watermark lag: 5 minutes
+    - Grace: 30 minutes
+    - Max state age: 1 + 5 + 30 = 36 minutes
+    - Removed at: 10:36:00 (cleanup happens automatically)
+    - Memory freed: State for window no longer retained
+```
+
+## Performance Metrics Collection
+
+```
+Per-Event Metrics:
+  event_ingestion_latency_ms (POS → Kafka): ~100ms
+  bronze_processing_latency_ms (Kafka → Bronze): ~50ms
+  silver_processing_latency_ms (Bronze → Silver): ~80ms
+  gold_processing_latency_ms (Silver → Gold): ~120ms
+  sink_latency_ms (Gold → Delta): ~150ms
+  ─────────────────────────────────
+  TOTAL E2E LATENCY: ~500ms ✓ (target: <1000ms)
+
+Aggregate Metrics:
+  events_per_second: 2,500
+  kafka_consumer_lag_sec: 2
+  watermark_lag_sec: 5
+  late_event_percentage: 0.08%
+  dq_failure_percentage: 0.02%
+```

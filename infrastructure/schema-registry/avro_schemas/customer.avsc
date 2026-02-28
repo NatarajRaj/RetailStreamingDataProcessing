@@ -1,0 +1,33 @@
+{
+  "type": "record",
+  "name": "Customer",
+  "namespace": "retail.events",
+  "fields": [
+    {
+      "name": "customer_id",
+      "type": "string"
+    },
+    {
+      "name": "first_name",
+      "type": "string"
+    },
+    {
+      "name": "last_name",
+      "type": "string"
+    },
+    {
+      "name": "email",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "loyalty_points",
+      "type": "int",
+      "default": 0
+    },
+    {
+      "name": "event_time",
+      "type": "string"
+    }
+  ]
+}

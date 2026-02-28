@@ -1,0 +1,9 @@
+base_checkpoint_path: "/data/checkpoints"
+
+streams:
+  bronze_orders: "/data/checkpoints/bronze_orders"
+  silver_orders: "/data/checkpoints/silver_orders"
+  silver_products: "/data/checkpoints/silver_products"
+  scd2_customers: "/data/checkpoints/scd2_customers"
+  gold_sales: "/data/checkpoints/gold_sales"
+  gold_inventory_alert: "/data/checkpoints/gold_inventory_alert"

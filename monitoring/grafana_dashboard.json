@@ -1,0 +1,14 @@
+{
+  "title": "Retail Streaming Monitoring",
+  "panels": [
+    {
+      "type": "graph",
+      "title": "Kafka Consumer Lag",
+      "targets": [
+        {
+          "expr": "kafka_consumer_lag"
+        }
+      ]
+    }
+  ]
+}

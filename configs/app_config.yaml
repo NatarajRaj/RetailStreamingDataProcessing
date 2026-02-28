@@ -1,0 +1,30 @@
+environment: dev
+
+paths:
+  bronze_path: /data/bronze
+  silver_path: /data/silver
+  gold_path: /data/gold
+  checkpoint_path: /data/checkpoints
+
+streaming:
+  trigger_interval: "10 seconds"
+  watermark_delay: "10 minutes"
+  late_data_threshold_minutes: 15
+
+deduplication:
+  enabled: true
+  primary_key_columns:
+    - order_id
+  event_time_column: event_time
+
+aggregation:
+  window_duration: "5 minutes"
+  slide_duration: "1 minute"
+
+dlq:
+  enabled: true
+  topic: retail.dlq
+
+replay:
+  enabled: true
+  allow_reprocessing: false

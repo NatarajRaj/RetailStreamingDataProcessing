@@ -1,0 +1,29 @@
+name: retail-connector
+connector.class: io.debezium.connector.postgresql.PostgresConnector
+
+database:
+  hostname: postgres
+  port: 5432
+  user: debezium
+  password: debezium
+  dbname: retail_db
+
+slot:
+  name: retail_slot
+  drop_on_stop: false
+
+publication:
+  autocreate_mode: filtered
+
+snapshot:
+  mode: initial
+  lock_timeout_ms: 10000
+
+transforms:
+  unwrap:
+    type: io.debezium.transforms.ExtractNewRecordState
+    drop.tombstones: false
+    delete.handling.mode: rewrite
+
+key.converter: org.apache.kafka.connect.json.JsonConverter
+value.converter: org.apache.kafka.connect.json.JsonConverter

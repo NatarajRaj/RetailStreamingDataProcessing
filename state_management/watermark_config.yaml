@@ -1,0 +1,19 @@
+global:
+  default_delay: "10 minutes"
+
+streams:
+  orders:
+    event_time_column: "event_timestamp"
+    delay: "10 minutes"
+
+  payments:
+    event_time_column: "event_timestamp"
+    delay: "5 minutes"
+
+  inventory:
+    event_time_column: "event_timestamp"
+    delay: "2 minutes"
+
+  customers:
+    event_time_column: "event_timestamp"
+    delay: "15 minutes"

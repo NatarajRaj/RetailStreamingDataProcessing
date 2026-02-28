@@ -1,0 +1,19 @@
+groups:
+  - name: streaming-alerts
+    rules:
+
+      - alert: KafkaLagHigh
+        expr: kafka_consumer_lag > 10000
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High Kafka consumer lag detected"
+
+      - alert: SparkBatchSlow
+        expr: spark_batch_duration_seconds > 120
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Spark batch processing too slow"

@@ -1,0 +1,25 @@
+spark:
+  app_name: RetailRealtimePlatform
+  master: local[*]
+
+  executor:
+    memory: 4g
+    cores: 2
+    instances: 3
+
+  driver:
+    memory: 2g
+
+  sql:
+    shuffle_partitions: 200
+    adaptive_execution: true
+    broadcast_timeout: 300
+
+  streaming:
+    checkpoint_location: /data/checkpoints
+    output_mode: append
+    trigger_processing_time: "10 seconds"
+
+  delta:
+    auto_optimize: true
+    auto_compact: true

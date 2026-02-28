@@ -1,0 +1,6 @@
+CREATE USER debezium WITH PASSWORD 'debezium';
+ALTER USER debezium WITH REPLICATION;
+
+CREATE DATABASE retail_db;
+
+GRANT ALL PRIVILEGES ON DATABASE retail_db TO debezium;
