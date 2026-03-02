@@ -6,7 +6,7 @@ BOOTSTRAP_SERVER=localhost:9092
 echo "Creating Kafka topics..."
 
 create_topic () {
-  docker exec -it $KAFKA_CONTAINER kafka-topics \
+  docker exec $KAFKA_CONTAINER kafka-topics \
     --create \
     --if-not-exists \
     --topic $1 \
